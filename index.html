@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>음향 발광</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #eef3f8; --dim: #93a6bd; --cyan: #8fe3ff; --gold: #ffd27a; --hot: #ff9a5a;
+          --panel: rgba(4, 10, 20, .62); --line: rgba(140, 210, 255, .2); }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--ink);
+    font-family: "Noto Sans KR", system-ui, sans-serif; overflow: hidden; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(8px); }
+  .hud { position: fixed; left: 20px; top: 18px; max-width: 410px; padding: 16px 18px; line-height: 1.55; font-size: 13.5px; transition: opacity .4s; }
+  .hud.hide { opacity: 0; pointer-events: none; }
+  .hud .x { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; border-radius: 50%;
+    border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--ink); cursor: pointer; font-size: 14px; line-height: 1; }
+  #showhud { position: fixed; left: 20px; top: 18px; padding: 8px 14px; cursor: pointer; font: 600 13px "Noto Sans KR", sans-serif;
+    color: var(--ink); opacity: 0; pointer-events: none; transition: opacity .4s; }
+  #showhud.vis { opacity: 1; pointer-events: auto; }
+  .eyebrow { font-size: 11px; letter-spacing: .18em; color: var(--dim); }
+  h1 { margin: 4px 0 8px; font-size: 22px; font-weight: 800;
+    background: linear-gradient(90deg, #8fe3ff, #ffffff, #ffd27a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hud p { margin: 6px 0; }
+  .f { font-family: "Cambria Math", "Times New Roman", serif; font-style: italic; color: var(--gold); white-space: nowrap; }
+  .stat { position: fixed; right: 20px; top: 18px; width: 270px; padding: 14px 16px 12px; font-size: 13px; }
+  .stat .phase { font-weight: 800; font-size: 15px; color: var(--cyan); margin-bottom: 8px; min-height: 22px; }
+  .row { display: flex; justify-content: space-between; margin: 3px 0; color: var(--dim); }
+  .row b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  #graph { display: block; width: 100%; height: 110px; margin-top: 8px; border-top: 1px solid var(--line); }
+  .ctl { position: fixed; left: 20px; bottom: 18px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    max-width: calc(100% - 40px); padding: 10px 12px; font-size: 13px; }
+  .ctl button { font: inherit; color: var(--ink); background: rgba(255,255,255,.06); border: 1px solid var(--line);
+    border-radius: 9px; padding: 6px 11px; cursor: pointer; }
+  .ctl button.on { background: linear-gradient(135deg, rgba(143,227,255,.3), rgba(255,210,122,.25)); border-color: rgba(255,255,255,.45); }
+  .ctl label { display: flex; gap: 6px; align-items: center; color: var(--dim); }
+  .ctl input[type=range] { width: 110px; accent-color: #8fe3ff; }
+  #paval { color: var(--ink); font-variant-numeric: tabular-nums; min-width: 64px; }
+  .sep { width: 1px; height: 22px; background: var(--line); }
+  #bt { position: fixed; left: 50%; top: 9%; transform: translateX(-50%); text-align: center; pointer-events: none;
+    opacity: 0; transition: opacity .25s; text-shadow: 0 0 18px rgba(143,227,255,.6); }
+  #bt .t1 { font-size: 12px; letter-spacing: .5em; color: var(--cyan); }
+  #bt .t2 { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--dim); letter-spacing: .2em; }
+  @media (max-width: 760px) {
+    .hud { left: 10px; right: 10px; max-width: none; font-size: 12px; padding: 12px; }
+    .hud .more { display: none; }
+    .stat { right: 10px; top: auto; bottom: 130px; width: 210px; font-size: 12px; }
+    .ctl { left: 10px; bottom: 10px; max-width: calc(100% - 20px); }
+    #bt .t2 { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<div id="loading">물속에 초음파를 거는 중…</div>
+<canvas id="c"></canvas>
+
+<div id="bt"><div class="t1">BULLET TIME</div><div class="t2" id="btv">×1</div></div>
+
+<button id="showhud" class="panel" title="설명 보기 (H)">ⓘ 설명 보기</button>
+<div class="hud panel" id="hud">
+  <button class="x" id="closehud" title="설명 숨기기 (H)">✕</button>
+  <div class="eyebrow">SINGLE-BUBBLE SONOLUMINESCENCE</div>
+  <h1>음향 발광 — 소리가 빛이 될 때</h1>
+  <p>물이 든 둥근 플라스크에 26.5 kHz 초음파를 걸면 정상파의 압력 배(가운데)에 아르곤 기포 하나가 갇힙니다.
+     음압이 낮아질 때 기포는 4.5 μm에서 수십 μm로 부풀고, 음압이 돌아오면 <b>초속 1 km가 넘는 속도로 안으로 무너집니다.</b></p>
+  <p class="more">기포 반지름은 물의 압축성을 넣은 Keller–Miksis 방정식
+     <span class="f">(1−Ṙ/c)RR̈ + ³⁄₂(1−Ṙ/3c)Ṙ² = (1+Ṙ/c)(p<sub>B</sub>−p<sub>∞</sub>)/ρ + R ṗ<sub>B</sub>/ρc</span>로 매 주기 계산합니다.
+     기체는 단열 압축되어 <span class="f">T = T₀[(R₀³−h³)/(R³−h³)]<sup>γ−1</sup></span>, 태양 표면보다 뜨거운 1만 K를 넘으며 수십 피코초 동안 빛을 냅니다.</p>
+  <p class="more">음압을 올려 임계점을 넘으면 시간이 수천~수만 분의 1로 느려집니다. 섬광 뒤 물속으로 퍼지는 투명한 고리가 충격파입니다.
+     (플라스크 크기는 화면에 맞게 줄였습니다.)</p>
+</div>
+
+<div class="stat panel">
+  <div class="phase" id="phase">—</div>
+  <div class="row"><span>음압 진폭</span><b id="sPa">—</b></div>
+  <div class="row"><span>기포 반지름</span><b id="sR">—</b></div>
+  <div class="row"><span>기포 벽 속도</span><b id="sU">—</b></div>
+  <div class="row"><span>기체 온도</span><b id="sT">—</b></div>
+  <div class="row"><span>이번 주기 최고 온도</span><b id="sTm">—</b></div>
+  <div class="row"><span>시간 배속</span><b id="sTs">—</b></div>
+  <canvas id="graph" width="540" height="220"></canvas>
+</div>
+
+<div class="ctl panel">
+  <label>음압 <input id="pa" type="range" min="1.05" max="1.45" step="0.01" value="1.15"><span id="paval">1.15 atm</span></label>
+  <button id="bauto" class="on" title="주기마다 음압을 조금씩 올려 임계점을 넘긴다">자동 상승</button>
+  <div class="sep"></div>
+  <button id="bfield">압력장 보기</button>
+  <button id="bcine" class="on">시네마 카메라</button>
+  <button id="bplay" class="on">재생</button>
+  <label>속도 <input id="speed" type="range" min="0.25" max="2" step="0.05" value="1"></label>
+  <button id="bhud" class="on" title="설명 보이기·숨기기 (H)">설명 숨기기</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/babylonjs@8.56.2/babylon.js"></script>
+<script>
+"use strict";
+const Q = new URLSearchParams(location.search);
+const $ = id => document.getElementById(id);
+
+/* ═════════════ 기포 물리: Keller–Miksis + 반데르발스 단단한 핵, 단열 아르곤 ═════════════ */
+const P0 = 101325, RHO = 998, CW = 1481, SIG = 0.0725, MU = 1.0e-3, GAM = 5 / 3, T0 = 293;
+const R0 = 4.5e-6, FREQ = 26.5e3, OMEGA = 2 * Math.PI * FREQ, PERIOD = 1 / FREQ, HC = R0 / 8.86;
+const PG0 = P0 + 2 * SIG / R0, V0 = R0 ** 3 - HC ** 3;
+let PA = 1.15 * P0;
+const gasT = R => T0 * Math.pow(V0 / (R ** 3 - HC ** 3), GAM - 1);
+
+function deriv(t, R, U, out) {
+  const V = R ** 3 - HC ** 3, pg = PG0 * Math.pow(V0 / V, GAM), dpg = -3 * GAM * pg * R * R * U / V;
+  const pinf = P0 - PA * Math.sin(OMEGA * t), dpinf = -PA * OMEGA * Math.cos(OMEGA * t);
+  const pB = pg - 2 * SIG / R - 4 * MU * U / R;
+  const lhs = (1 - U / CW) * R + 4 * MU / (RHO * CW);
+  const rhs = (1 + U / CW) * (pB - pinf) / RHO + R / (RHO * CW) * (dpg + 2 * SIG * U / (R * R) + 4 * MU * U * U / (R * R) - dpinf)
+            - 1.5 * (1 - U / (3 * CW)) * U * U;
+  out[0] = U; out[1] = rhs / lhs;
+}
+// Dormand–Prince 5(4), 적응 간격 — 붕괴 순간에는 피코초 단위까지 잘게 쪼갠다
+const DA = [[], [1/5], [3/40, 9/40], [44/45, -56/15, 32/9], [19372/6561, -25360/2187, 64448/6561, -212/729],
+  [9017/3168, -355/33, 46732/5247, 49/176, -5103/18656], [35/384, 0, 500/1113, 125/192, -2187/6784, 11/84]];
+const DC = [0, 1/5, 3/10, 4/5, 8/9, 1, 1];
+const B5 = [35/384, 0, 500/1113, 125/192, -2187/6784, 11/84, 0];
+const B4 = [5179/57600, 0, 7571/16695, 393/640, -92097/339200, 187/2100, 1/40];
+let yR = R0, yU = 0, tAbs = 0, hStep = 1e-9;
+function integrateCycle() {
+  const ts = [tAbs], Rs = [yR], Us = [yU];
+  const tEnd = tAbs + PERIOD, K = Array.from({ length: 7 }, () => [0, 0]);
+  let t = tAbs, R = yR, U = yU, h = hStep;
+  while (t < tEnd - 1e-15) {
+    if (t + h > tEnd) h = tEnd - t;
+    for (let i = 0; i < 7; i++) {
+      let r = R, u = U;
+      for (let j = 0; j < i; j++) { r += h * DA[i][j] * K[j][0]; u += h * DA[i][j] * K[j][1]; }
+      deriv(t + DC[i] * h, r, u, K[i]);
+    }
+    let r5 = R, u5 = U, r4 = R, u4 = U;
+    for (let i = 0; i < 7; i++) { r5 += h * B5[i] * K[i][0]; u5 += h * B5[i] * K[i][1]; r4 += h * B4[i] * K[i][0]; u4 += h * B4[i] * K[i][1]; }
+    const e = Math.max(Math.abs(r5 - r4) / (1e-15 + 1e-7 * Math.abs(r5)), Math.abs(u5 - u4) / (1e-9 + 1e-7 * Math.abs(u5)));
+    if (e <= 1) { t += h; R = r5; U = u5; ts.push(t); Rs.push(R); Us.push(U); }
+    h *= Math.min(5, Math.max(0.2, 0.9 * Math.pow(e || 1e-10, -0.2)));
+  }
+  tAbs = tEnd; yR = R; yU = U; hStep = h;
+  let iMin = 0, rMax = 0;
+  for (let i = 0; i < Rs.length; i++) { if (Rs[i] < Rs[iMin]) iMin = i; if (Rs[i] > rMax) rMax = Rs[i]; }
+  return { t: Float64Array.from(ts), R: Float64Array.from(Rs), U: Float64Array.from(Us),
+           tc: ts[iMin], Rmin: Rs[iMin], Rmax: rMax, Tmax: gasT(Rs[iMin]), Umin: Math.min(...Us), pa: PA / P0 };
+}
+function sample(cy, t) {
+  const a = cy.t; let lo = 0, hi = a.length - 1;
+  if (t <= a[0]) return [cy.R[0], cy.U[0]];
+  if (t >= a[hi]) return [cy.R[hi], cy.U[hi]];
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (a[m] <= t) lo = m; else hi = m; }
+  const f = (t - a[lo]) / (a[hi] - a[lo]);
+  return [cy.R[lo] + (cy.R[hi] - cy.R[lo]) * f, cy.U[lo] + (cy.U[hi] - cy.U[lo]) * f];
+}
+
+/* ═════════════ 화면 단위: 1 μm = 0.06 ═════════════ */
+const UM = 0.06, FLASK = 15;
+const T_GLOW = 5500;          // 이 온도를 넘는 주기만 빛나고 블릿 타임이 걸린다
+
+/* ═════════════ 장면 ═════════════ */
+const canvas = $("c");
+const engine = new BABYLON.Engine(canvas, true, { antialias: true, preserveDrawingBuffer: true, stencil: true });
+if (Q.has("shot")) engine.getCaps().parallelShaderCompile = undefined;
+engine.setHardwareScalingLevel(1 / Math.min(2, window.devicePixelRatio || 1));
+const scene = new BABYLON.Scene(engine);
+scene.clearColor = new BABYLON.Color4(0.01, 0.035, 0.06, 1);
+scene.fogMode = BABYLON.Scene.FOGMODE_EXP2; scene.fogDensity = 0.07; scene.fogColor = new BABYLON.Color3(0.012, 0.04, 0.07);
+scene.imageProcessingConfiguration.toneMappingEnabled = true;
+scene.imageProcessingConfiguration.toneMappingType = BABYLON.ImageProcessingConfiguration.TONEMAPPING_ACES;
+scene.imageProcessingConfiguration.exposure = 1.2;
+
+const cam = new BABYLON.ArcRotateCamera("cam", -1.3, 1.25, 9, BABYLON.Vector3.Zero(), scene);
+cam.attachControl(canvas, true);
+cam.lowerRadiusLimit = 0.6; cam.upperRadiusLimit = 13; cam.wheelDeltaPercentage = 0.02; cam.minZ = 0.01; cam.fov = 0.8;
+
+scene.environmentTexture = BABYLON.CubeTexture.CreateFromPrefilteredData("https://assets.babylonjs.com/environments/environmentSpecular.env", scene);
+scene.environmentIntensity = 0.25;
+const hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0, 1, 0), scene);
+hemi.intensity = 0.12; hemi.diffuse = new BABYLON.Color3(0.4, 0.7, 1); hemi.groundColor = new BABYLON.Color3(0.02, 0.05, 0.1);
+// 위에서 비추는 물결빛 (Babylon 애니메이션 — scene.animationTimeScale 를 따라 느려진다)
+const spot = new BABYLON.SpotLight("spot", new BABYLON.Vector3(0, 13, 0), new BABYLON.Vector3(0, -1, 0), 0.9, 8, scene);
+spot.diffuse = new BABYLON.Color3(0.35, 0.75, 1.0); spot.intensity = 60;
+{
+  const an = new BABYLON.Animation("sway", "direction", 30, BABYLON.Animation.ANIMATIONTYPE_VECTOR3, BABYLON.Animation.ANIMATIONLOOPMODE_CYCLE);
+  an.setKeys([{ frame: 0, value: new BABYLON.Vector3(0.25, -1, 0) }, { frame: 120, value: new BABYLON.Vector3(-0.1, -1, 0.25) },
+              { frame: 240, value: new BABYLON.Vector3(-0.2, -1, -0.15) }, { frame: 360, value: new BABYLON.Vector3(0.25, -1, 0) }]);
+  spot.animations = [an]; scene.beginAnimation(spot, 0, 360, true);
+}
+const flashLight = new BABYLON.PointLight("flash", BABYLON.Vector3.Zero(), scene);
+flashLight.intensity = 0; flashLight.range = 40;
+
+/* 플라스크: 안쪽에서 보는 유리 구, 양옆의 압전 소자 */
+const flask = BABYLON.MeshBuilder.CreateSphere("flask", { diameter: FLASK * 2, segments: 64, sideOrientation: BABYLON.Mesh.BACKSIDE }, scene);
+{
+  const m = new BABYLON.PBRMaterial("glass", scene);
+  m.albedoColor = new BABYLON.Color3(0.02, 0.05, 0.08); m.metallic = 0.0; m.roughness = 0.08; m.alpha = 0.55;
+  m.environmentIntensity = 0.6; flask.material = m;
+}
+for (const s of [-1, 1]) {
+  const disc = BABYLON.MeshBuilder.CreateCylinder("piezo", { diameter: 7, height: 0.6, tessellation: 64 }, scene);
+  disc.rotation.z = Math.PI / 2; disc.position.x = s * (FLASK - 0.5);
+  const m = new BABYLON.PBRMaterial("piezoM", scene);
+  m.albedoColor = new BABYLON.Color3(0.55, 0.32, 0.16); m.metallic = 0.9; m.roughness = 0.35; disc.material = m;
+}
+
+/* 물속 티끌: 정상파에 흔들리고 충격파에 밀려난다 */
+const DUST = 2400;
+const dust = BABYLON.MeshBuilder.CreateIcoSphere("dust", { radius: 1, subdivisions: 1 }, scene);
+{
+  const m = new BABYLON.StandardMaterial("dustM", scene);
+  m.diffuseColor = new BABYLON.Color3(0.45, 0.7, 0.85); m.emissiveColor = new BABYLON.Color3(0.015, 0.04, 0.06); m.specularColor = new BABYLON.Color3(0.6, 0.8, 1); m.alpha = 0.7;
+  dust.material = m;
+}
+const DB = new Float32Array(DUST * 3), DP = new Float32Array(DUST), DS = new Float32Array(DUST), DM = new Float32Array(DUST * 16), DK = new Float32Array(DUST);
+{
+  let s = 3; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < DUST; i++) {
+    const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = 0.8 + (FLASK - 1.5) * Math.cbrt(rnd()), k = Math.sqrt(1 - u * u);
+    DB[i * 3] = r * k * Math.cos(a); DB[i * 3 + 1] = r * u; DB[i * 3 + 2] = r * k * Math.sin(a);
+    DP[i] = rnd() * 6.28; DS[i] = 0.008 + 0.022 * rnd() * rnd();
+  }
+}
+dust.thinInstanceSetBuffer("matrix", DM, 16, false);
+dust.alwaysSelectAsActiveMesh = true;
+
+/* 기포: 은빛 반사 구. 붕괴 직전에는 모양이 찌그러진다 */
+const bubble = BABYLON.MeshBuilder.CreateSphere("bubble", { diameter: 2, segments: 48, updatable: true }, scene);
+const BASEPOS = bubble.getVerticesData(BABYLON.VertexBuffer.PositionKind).slice();
+const BPOS = new Float32Array(BASEPOS.length);
+{
+  const m = new BABYLON.PBRMaterial("bubbleM", scene);
+  m.albedoColor = new BABYLON.Color3(0.05, 0.08, 0.1); m.metallic = 0.35; m.roughness = 0.04; m.alpha = 0.6;
+  m.environmentIntensity = 1.6; m.emissiveColor = new BABYLON.Color3(0.02, 0.05, 0.08);
+  m.useRadianceOverAlpha = true; m.useSpecularOverAlpha = true;
+  bubble.material = m;
+}
+// 빛나는 핵 (섬광 때만)
+const core = BABYLON.MeshBuilder.CreateSphere("core", { diameter: 2, segments: 24 }, scene);
+const coreM = new BABYLON.StandardMaterial("coreM", scene);
+coreM.disableLighting = true; coreM.emissiveColor = new BABYLON.Color3(0, 0, 0);
+core.material = coreM;
+const glow = new BABYLON.GlowLayer("glow", scene, { mainTextureRatio: 0.5, blurKernelSize: 64 });
+glow.intensity = 1.2;
+glow.addIncludedOnlyMesh(core);
+
+/* 충격파: 프레넬로 가장자리만 빛나는 투명 구각 → 화면에서는 고리로 보인다 */
+BABYLON.Effect.ShadersStore.shellVertexShader = `
+precision highp float;
+attribute vec3 position; attribute vec3 normal;
+uniform mat4 world, viewProjection;
+varying vec3 vN; varying vec3 vP;
+void main() { vec4 p = world * vec4(position, 1.0); vP = p.xyz; vN = normalize(mat3(world) * normal); gl_Position = viewProjection * p; }`;
+BABYLON.Effect.ShadersStore.shellFragmentShader = `
+precision highp float;
+varying vec3 vN; varying vec3 vP;
+uniform vec3 camPos; uniform float fade;
+void main() {
+  float f = 1.0 - abs(dot(normalize(vN), normalize(camPos - vP)));
+  float rim = pow(f, 7.0) * 0.55 + pow(f, 2.0) * 0.03;
+  gl_FragColor = vec4(vec3(0.6, 0.88, 1.0) * rim * fade, 1.0);
+}`;
+const shells = [];
+function makeShell() {
+  const m = BABYLON.MeshBuilder.CreateSphere("shock", { diameter: 2, segments: 48 }, scene);
+  const sm = new BABYLON.ShaderMaterial("shockM", scene, { vertex: "shell", fragment: "shell" },
+    { attributes: ["position", "normal"], uniforms: ["world", "viewProjection", "camPos", "fade"], needAlphaBlending: true });
+  sm.alphaMode = BABYLON.Engine.ALPHA_ADD; sm.disableDepthWrite = true; sm.backFaceCulling = false;
+  m.material = sm; m.isVisible = false; m.isPickable = false;
+  return { mesh: m, mat: sm, tc: 0, alive: false };
+}
+for (let i = 0; i < 3; i++) shells.push(makeShell());
+function shockRadiusUm(dt) {          // dt: 붕괴 뒤 물리 시간 (s). 처음 ~4 km/s 로 나가다 음속 1.48 km/s 로
+  const v0 = 4000, tau = 1.2e-9;
+  return 1e6 * (CW * dt + (v0 - CW) * tau * (1 - Math.exp(-dt / tau)));
+}
+
+/* ═════════════ 화면 공간 굴절: 정상파 압력장 + 충격파 + 섬광 ═════════════ */
+BABYLON.Effect.ShadersStore.refractFragmentShader = `
+precision highp float;
+varying vec2 vUV;
+uniform sampler2D textureSampler;
+uniform vec2 bub, upu;        // 기포의 화면 위치(uv), 단위 길이당 uv
+uniform float drive, field, showField, kF;
+uniform vec4 shock;           // x: 반지름(화면 단위, <0 이면 없음), y: 세기, z: 폭
+uniform vec4 shock2;
+uniform vec3 flashCol; uniform float flash; uniform float cTime;
+float sinc(float x) { return abs(x) < 1e-3 ? 1.0 : sin(x) / x; }
+float dsinc(float x) { return abs(x) < 1e-3 ? 0.0 : (cos(x) * x - sin(x)) / (x * x); }
+vec2 ringOffset(vec2 d, float rho, vec4 s) {
+  if (s.x < 0.0) return vec2(0.0);
+  float x = (rho - s.x) / s.z;
+  return normalize(d + 1e-6) * s.y * x * exp(-x * x);
+}
+float ringRim(float rho, vec4 s) { if (s.x < 0.0) return 0.0; float x = (rho - s.x) / (s.z * 0.45); return exp(-x * x) * s.y * 12.0; }
+void main() {
+  vec2 d = (vUV - bub) / upu;            // 기포 깊이에서의 세계 길이
+  float rho = length(d);
+  vec2 dir = d / max(rho, 1e-5);
+  // 구형 정상파 p(r,t) = P_a sinc(kr) sin(ωt) → 굴절률 기울기 ∝ ∇p
+  float g = dsinc(kF * rho) * kF;
+  vec2 off = dir * g * drive * field * 0.012;
+  off += ringOffset(d, rho, shock) + ringOffset(d, rho, shock2);
+  vec2 uv = vUV - off * upu.y;
+  vec3 col;
+  // 충격파 고리는 색이 살짝 갈라진다 (투명한 렌즈 느낌)
+  float ca = min(length(ringOffset(d, rho, shock)) * 0.12, 0.004 / max(upu.y, 0.2));
+  col.r = texture2D(textureSampler, uv + dir * ca * upu.y).r;
+  col.g = texture2D(textureSampler, uv).g;
+  col.b = texture2D(textureSampler, uv - dir * ca * upu.y).b;
+  col += vec3(0.55, 0.85, 1.0) * (ringRim(rho, shock) + ringRim(rho, shock2)) * 0.03;
+  // 물결빛 (화면에 고정된 무늬가 압력장 굴절로 일렁인다)
+  vec2 cw = (uv - 0.5) * vec2(upu.y / upu.x, 1.0) * 7.0;
+  float cs = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec2 q = cw * (1.0 + float(i) * 0.7) + vec2(cTime * (0.13 + 0.05 * float(i)), -cTime * 0.09);
+    cs += pow(abs(sin(q.x + sin(q.y * 1.3 + cTime * 0.2)) * sin(q.y + sin(q.x * 0.9 - cTime * 0.17))), 3.0);
+  }
+  col += vec3(0.05, 0.16, 0.22) * cs * 0.16 * (1.0 - smoothstep(0.0, 1.2, length(vUV - 0.5)));
+  col += vec3(0.004, 0.018, 0.03);
+  if (showField > 0.5) {
+    float p = sinc(kF * rho) * drive;
+    col += (p > 0.0 ? vec3(1.0, 0.35, 0.2) : vec3(0.2, 0.5, 1.0)) * abs(p) * 0.16 * (0.6 + 0.4 * cos(rho * 6.0));
+  }
+  // 섬광: 둥근 후광 + 가로세로 빛살
+  vec2 ds = (vUV - bub) / vec2(upu.x / upu.y, 1.0);
+  float r2 = dot(ds, ds) * 40.0;
+  float halo = 1.0 / (1.0 + r2 * 18.0) + 0.25 / (1.0 + r2 * 1.2);
+  float streak = exp(-abs(ds.y) * 90.0) / (1.0 + abs(ds.x) * 6.0) + exp(-abs(ds.x) * 120.0) / (1.0 + abs(ds.y) * 9.0) * 0.6;
+  float diag = exp(-abs(ds.x - ds.y) * 160.0) / (1.0 + length(ds) * 14.0) + exp(-abs(ds.x + ds.y) * 160.0) / (1.0 + length(ds) * 14.0);
+  col += flashCol * flash * (halo * 1.0 + streak * 0.8 + diag * 0.3);
+  col += flashCol * flash * flash * 0.05;   // 화면 전체가 살짝 하얗게
+  gl_FragColor = vec4(col, 1.0);
+}`;
+const pp = new BABYLON.PostProcess("refract", "refract",
+  ["bub", "upu", "drive", "field", "showField", "kF", "shock", "shock2", "flashCol", "flash", "cTime"], null, 1.0, cam);
+
+/* ═════════════ 흑체 색 ═════════════ */
+function blackbody(T) {
+  T = Math.min(40000, Math.max(1000, T)) / 100;
+  const r = T <= 66 ? 1 : Math.min(1, Math.max(0, 1.292936 * Math.pow(T - 60, -0.1332047592)));
+  const g = T <= 66 ? Math.min(1, Math.max(0, 0.3900815788 * Math.log(T) - 0.6318414438)) : Math.min(1, Math.max(0, 1.129890861 * Math.pow(T - 60, -0.0755148492)));
+  const b = T >= 66 ? 1 : T <= 19 ? 0 : Math.min(1, Math.max(0, 0.5432067891 * Math.log(T - 10) - 1.19625408914));
+  return [r, g, b];
+}
+
+/* ═════════════ 시간 진행 ═════════════ */
+let cycle = null, prevCycle = null, tPhys = 0, playing = true, speed = 1, auto = true, showField = 0, cine = true;
+let timeScale = 1, flashVis = 0, lastFlashCycle = null;
+const BASE = PERIOD / 2.6;                    // 평소: 한 주기 = 2.6초
+const FROZEN = Q.has("tc");
+function nextCycle() {
+  if (auto) {
+    const pa = Math.min(1.40, PA / P0 + 0.05);
+    setPa(pa, false);
+  }
+  prevCycle = cycle;
+  cycle = integrateCycle();
+}
+function setPa(v, fromUser) {
+  PA = v * P0;
+  $("pa").value = v; $("paval").textContent = v.toFixed(2) + " atm";
+  if (fromUser && auto) $("bauto").click();
+}
+
+function bulletScale(t) {
+  // 붕괴 순간까지 남은(지난) 물리 시간에 비례해 시간을 늦춘다 → 로그 시간으로 다가가고 멀어진다
+  if (!cycle || cycle.Tmax < T_GLOW) return 1;
+  const d = Math.abs(t - cycle.tc);
+  // 다가갈 때는 빠르게, 충격파가 퍼지는 동안(~150 ns)은 천천히, 그 뒤로는 빨리 평소 속도로
+  const sm = Math.min(1, Math.max(0, (d - 1.2e-7) / 2.5e-7));
+  const k = t < cycle.tc ? 3.0 : 1.2 + 2.6 * sm * sm * (3 - 2 * sm);
+  return Math.min(1, Math.max(1e-5, k * (d + 0.22e-9) / BASE));
+}
+
+function fireShock(tc) {
+  const s = shells.find(x => !x.alive) || shells.reduce((a, b) => (a.tc < b.tc ? a : b));
+  s.alive = true; s.tc = tc; s.mesh.isVisible = true;
+}
+
+let lastShockCycle = null;
+function advance(dtReal) {
+  if (!cycle) cycle = integrateCycle();
+  if (FROZEN) return;
+  if (playing) {
+    let left = dtReal * speed;
+    // 한 프레임 안에서도 배속을 다시 계산하며 나눠 걷는다 (붕괴를 건너뛰지 않게)
+    for (let k = 0; k < 40 && left > 1e-6; k++) {
+      const ts = bulletScale(tPhys);
+      const step = Math.min(left, 0.004);
+      let dtp = step * BASE * ts;
+      if (cycle.Tmax >= T_GLOW && tPhys < cycle.tc && tPhys + dtp > cycle.tc) dtp = cycle.tc - tPhys + 1e-13;
+      tPhys += dtp; left -= step;
+      if (cycle.Tmax >= T_GLOW && lastShockCycle !== cycle && tPhys >= cycle.tc) { lastShockCycle = cycle; fireShock(cycle.tc); }
+      if (tPhys >= cycle.t[cycle.t.length - 1]) nextCycle();
+    }
+  }
+}
+
+/* ═════════════ 매 프레임 ═════════════ */
+const graph = $("graph"), gx = graph.getContext("2d");
+let frameN = 0;
+const tmpV = new BABYLON.Vector3();
+const vp = new BABYLON.Viewport(0, 0, 1, 1);
+scene.onBeforeRenderObservable.add(() => {
+  const dtReal = Math.min(engine.getDeltaTime() / 1000, 0.05);
+  advance(dtReal);
+  const [Rm, U] = sample(cycle, tPhys);
+  const T = gasT(Rm);
+  timeScale = FROZEN ? bulletScale(tPhys) : (playing ? bulletScale(tPhys) : 0);
+  scene.animationTimeScale = Math.max(timeScale, 0);
+
+  // 기포 모양
+  const Rw = Rm * 1e6 * UM;
+  const squash = cycle.Tmax >= T_GLOW ? 0.2 * Math.max(0, 1 - (Rm - cycle.Rmin) / (4e-6)) : 0;
+  const ph = (tPhys - cycle.tc) * 2e8;
+  for (let i = 0; i < BASEPOS.length; i += 3) {
+    const x = BASEPOS[i], y = BASEPOS[i + 1], z = BASEPOS[i + 2];
+    // 2·3·4차 모양 흔들림 (구면 조화 함수 비슷한 모양)
+    const w = 1 + squash * (0.55 * (1.5 * y * y - 0.5) * Math.cos(ph) + 0.35 * x * (5 * z * z - 1) * Math.sin(ph * 1.3) + 0.25 * (x * x - z * z) * y * 2.0);
+    BPOS[i] = x * w; BPOS[i + 1] = y * w; BPOS[i + 2] = z * w;
+  }
+  bubble.updateVerticesData(BABYLON.VertexBuffer.PositionKind, BPOS);
+  bubble.scaling.setAll(Math.max(Rw, 0.004));
+
+  // 섬광
+  const I = Math.min(1.3, Math.pow(Math.max(0, T - 2500) / 12000, 3));
+  const decay = FROZEN ? 0 : Math.exp(-dtReal / 0.45);
+  flashVis = Math.max(I, flashVis * decay);
+  const Tc = Math.max(T, 6000 + 6000 * Math.min(1, flashVis));
+  const [cr, cg, cb] = blackbody(Tc);
+  const fv = Math.min(flashVis, 3);
+  coreM.emissiveColor.set(cr * fv * 3, cg * fv * 3, cb * fv * 3);
+  core.scaling.setAll(Math.max(Rw * 0.8, 0.02 + 0.06 * Math.min(1, fv)));
+  core.isVisible = fv > 0.01;
+  flashLight.diffuse.set(cr, cg, cb);
+  flashLight.intensity = 1 + 160 * fv;
+
+  // 충격파 구각
+  const shockU = [];
+  for (const s of shells) {
+    if (!s.alive) continue;
+    const dt = tPhys - s.tc;
+    if (dt < 0 || cycle !== null && dt > PERIOD * 0.9) { s.alive = false; s.mesh.isVisible = false; continue; }
+    const rUm = shockRadiusUm(dt), rW = rUm * UM;
+    const fade = Math.min(1, 2.2 / (1 + rW * 0.35)) * (rW > FLASK - 1 ? 0 : 1);
+    if (fade <= 0.01) { s.alive = false; s.mesh.isVisible = false; continue; }
+    s.mesh.scaling.setAll(Math.max(rW, 1e-3));
+    s.mat.setVector3("camPos", cam.position); s.mat.setFloat("fade", fade);
+    shockU.push([rW, fade]);
+  }
+
+  // 티끌
+  const shR = shockU.map(s => s[0]);
+  for (let i = 0; i < DUST; i++) {
+    const o = i * 3, bx = DB[o], by = DB[o + 1], bz = DB[o + 2], r = Math.hypot(bx, by, bz);
+    for (const [rW, f] of shockU) { const x = (r - rW) / 0.25; if (Math.abs(x) < 3) DK[i] += 0.03 * f * Math.exp(-x * x) * (FROZEN ? 0 : 1); }
+    DK[i] *= FROZEN ? 1 : Math.exp(-dtReal * 0.6 * Math.max(timeScale, 0.02));
+    const osc = 0.06 * (PA / P0) * Math.sin(OMEGA * tPhys + DP[i] * 0.1) * Math.sin(r * 0.6);
+    const k = 1 + (DK[i] + osc) / Math.max(r, 0.5);
+    const s = DS[i];
+    BABYLON.Matrix.ScalingToRef(s, s, s, BABYLON.TmpVectors.Matrix[0]);
+    BABYLON.TmpVectors.Matrix[0].setTranslationFromFloats(bx * k, by * k + Math.sin(DP[i] + simClock() * 0.15) * 0.08, bz * k);
+    BABYLON.TmpVectors.Matrix[0].copyToArray(DM, i * 16);
+  }
+  dust.thinInstanceBufferUpdated("matrix");
+
+  // 시네마 카메라: 블릿 타임 동안 다가가며 돈다
+  const bullet = timeScale >= 1 ? 0 : Math.min(1, Math.log(1 / Math.max(timeScale, 1e-5)) / Math.log(2000));
+  const lastShock = shockU.length ? shockU[shockU.length - 1][0] : 0;
+  const camTarget = Math.min(9, Math.max(9 - 7.4 * bullet, 1.6, 4.2 * lastShock));
+  if (cine && !FROZEN) {
+    const target = camTarget;
+    cam.radius += (target - cam.radius) * Math.min(1, dtReal * 2.2);
+    cam.alpha += dtReal * (0.03 + 0.55 * bullet);
+  }
+  if (FROZEN && cine) cam.radius = camTarget;
+
+  // 후처리 매개변수
+  BABYLON.Vector3.ProjectToRef(BABYLON.Vector3.Zero(), BABYLON.Matrix.IdentityReadOnly, scene.getTransformMatrix(), vp, tmpV);
+  const dist = BABYLON.Vector3.Distance(cam.position, BABYLON.Vector3.Zero());
+  const upuY = 1 / (2 * dist * Math.tan(cam.fov / 2)), aspect = engine.getRenderWidth() / engine.getRenderHeight();
+  const drive = Math.sin(OMEGA * tPhys) * (PA / P0);
+  const shockVec = (j) => {
+    if (j >= shockU.length) return new BABYLON.Vector4(-1, 0, 1, 0);
+    const [rW, f] = shockU[j];
+    return new BABYLON.Vector4(rW, 0.07 * f * Math.min(1, rW * 1.5) * Math.min(1, rW), 0.02 + 0.07 * rW, 0);
+  };
+  pp.onApply = (e) => {
+    e.setFloat2("bub", tmpV.x, 1 - tmpV.y);
+    e.setFloat2("upu", upuY / aspect, upuY);
+    e.setFloat("drive", drive); e.setFloat("field", 1); e.setFloat("showField", showField); e.setFloat("kF", 3 * Math.PI / FLASK);
+    e.setVector4("shock", shockVec(0)); e.setVector4("shock2", shockVec(1));
+    e.setColor3("flashCol", new BABYLON.Color3(cr, cg, cb)); e.setFloat("cTime", clk);
+    e.setFloat("flash", Math.min(fv, 1.3) * 0.75);
+  };
+  scene.imageProcessingConfiguration.exposure = 1.2 / (1 + 0.6 * fv);
+
+  if (frameN++ % 4 === 0) hud(Rm, U, T, bullet);
+});
+let clk = 0;
+function simClock() { if (!FROZEN && playing) clk += engine.getDeltaTime() / 1000 * Math.max(timeScale, 0.05); return clk; }
+
+/* ═════════════ 상태 표시 ═════════════ */
+function fmtScale(s) {
+  if (s >= 0.999) return "×1";
+  const inv = 1 / s;
+  const r = inv < 100 ? Math.round(inv) : inv < 1e4 ? Math.round(inv / 10) * 10 : Math.round(inv / 100) * 100;
+  return "×1/" + r.toLocaleString("ko-KR");
+}
+function hud(Rm, U, T, bullet) {
+  const glowing = cycle.Tmax >= T_GLOW;
+  let ph;
+  if (!glowing) ph = cycle.Tmax > 3500 ? "임계점에 다가갑니다" : "기포가 소리에 맞춰 숨 쉽니다";
+  else if (tPhys < cycle.tc - 2e-6) ph = U > 0 ? "음압이 낮아져 기포가 부풉니다" : "기포가 무너지기 시작합니다";
+  else if (tPhys < cycle.tc - 2e-10) ph = "초음속 내파";
+  else if (tPhys < cycle.tc + 3e-10) ph = "섬광 — 1만 K 플라스마";
+  else if (tPhys < cycle.tc + 2e-7) ph = "충격파가 퍼져 나갑니다";
+  else ph = "기포가 되튀며 다시 숨 쉽니다";
+  $("phase").textContent = ph;
+  $("sPa").textContent = (PA / P0).toFixed(2) + " atm";
+  $("sR").textContent = (Rm * 1e6).toFixed(Rm < 2e-6 ? 2 : 1) + " μm";
+  $("sU").textContent = Math.round(U).toLocaleString("ko-KR") + " m/s";
+  $("sT").textContent = Math.round(T).toLocaleString("ko-KR") + " K";
+  $("sTm").textContent = Math.round(cycle.Tmax).toLocaleString("ko-KR") + " K";
+  $("sTs").textContent = fmtScale(timeScale);
+  $("bt").style.opacity = bullet > 0.15 ? 1 : 0;
+  $("btv").textContent = fmtScale(timeScale);
+  drawGraph(Rm, T);
+}
+function drawGraph(Rm, T) {
+  const W = graph.width, H = graph.height, cy = cycle;
+  gx.clearRect(0, 0, W, H);
+  gx.font = "20px Noto Sans KR"; gx.fillStyle = "#93a6bd";
+  gx.fillText("반지름 R(t) · 한 주기", 8, 22);
+  const t0 = cy.t[0], span = PERIOD, rmax = Math.max(cy.Rmax, 20e-6);
+  gx.strokeStyle = "rgba(143,227,255,.9)"; gx.lineWidth = 3; gx.beginPath();
+  for (let i = 0; i <= 270; i++) {
+    const t = t0 + span * i / 270, [r] = sample(cy, t);
+    const x = 8 + (W - 16) * i / 270, y = H - 10 - (H - 44) * r / rmax;
+    i ? gx.lineTo(x, y) : gx.moveTo(x, y);
+  }
+  gx.stroke();
+  // 음압 (점선)
+  gx.strokeStyle = "rgba(255,210,122,.45)"; gx.setLineDash([6, 6]); gx.lineWidth = 2; gx.beginPath();
+  for (let i = 0; i <= 90; i++) { const x = 8 + (W - 16) * i / 90, y = H * 0.62 + 26 * Math.sin(2 * Math.PI * i / 90); i ? gx.lineTo(x, y) : gx.moveTo(x, y); }
+  gx.stroke(); gx.setLineDash([]);
+  const xn = 8 + (W - 16) * Math.min(1, (tPhys - t0) / span);
+  gx.fillStyle = T > T_GLOW ? "#fff" : "#8fe3ff";
+  gx.beginPath(); gx.arc(xn, H - 10 - (H - 44) * Rm / rmax, 7, 0, 7); gx.fill();
+  if (cy.Tmax >= T_GLOW) {
+    const xc = 8 + (W - 16) * (cy.tc - t0) / span;
+    gx.fillStyle = "#ffd27a"; gx.fillText("✦ 섬광", Math.min(W - 70, xc - 10), H - 16);
+  }
+}
+
+/* ═════════════ 조작 ═════════════ */
+function setHud(show) {
+  $("hud").classList.toggle("hide", !show); $("showhud").classList.toggle("vis", !show);
+  $("bhud").classList.toggle("on", show); $("bhud").textContent = show ? "설명 숨기기" : "설명 보기";
+}
+const hudShown = () => !$("hud").classList.contains("hide");
+$("bhud").onclick = () => setHud(!hudShown());
+$("closehud").onclick = () => setHud(false);
+$("showhud").onclick = () => setHud(true);
+const tog = (id, f) => { const b = $(id); b.onclick = () => { b.classList.toggle("on"); f(b.classList.contains("on")); }; return b; };
+tog("bauto", v => auto = v);
+tog("bfield", v => showField = v ? 1 : 0);
+tog("bcine", v => cine = v);
+const bplay = tog("bplay", v => playing = v);
+$("pa").oninput = e => setPa(+e.target.value, true);
+$("speed").oninput = e => speed = +e.target.value;
+addEventListener("keydown", e => {
+  if (e.code === "Space") { e.preventDefault(); bplay.click(); }
+  if (e.key === "h" || e.key === "H") setHud(!hudShown());
+});
+addEventListener("resize", () => engine.resize());
+
+/* ═════════════ 시작 ═════════════ */
+if (Q.get("hud") === "0") setHud(false);
+if (Q.get("field") === "1") $("bfield").click();
+if (Q.has("pa")) setPa(+Q.get("pa"), true);
+if (Q.has("shot")) engine.setHardwareScalingLevel(1);
+cycle = integrateCycle();
+if (FROZEN) {   // 확인용: ?pa=1.38&tc=0.05 → 붕괴 0.05 ns 뒤에 멈춘 모습
+  if (!Q.has("pa")) setPa(1.38, true);
+  cycle = integrateCycle();
+  tPhys = cycle.tc + (+Q.get("tc")) * 1e-9;
+  if (+Q.get("tc") >= 0) fireShock(cycle.tc);
+  const [Rm] = sample(cycle, tPhys);
+  flashVis = Math.min(1.3, Math.pow(Math.max(0, gasT(Rm) - 2500) / 12000, 3));
+  if (Q.has("glow")) flashVis = Math.max(flashVis, +Q.get("glow"));
+} else {
+  tPhys = cycle.t[0];
+}
+scene.executeWhenReady(() => { $("loading").remove(); console.log("sono ready", cycle.Tmax.toFixed(0), (cycle.Rmax * 1e6).toFixed(1)); });
+engine.runRenderLoop(() => scene.render());
+</script>
+</body>
+</html>
